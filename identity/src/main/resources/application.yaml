@@ -1,0 +1,43 @@
+quarkus:
+  http:
+    port: 8081
+  hibernate-orm:
+    database:
+      generation: update
+
+"%dev":
+  quarkus:
+    datasource:
+      db-kind: postgresql
+      username: idp_admin
+      password: SecretSecurePassword123!
+      jdbc:
+        url: jdbc:postgresql://localhost:5432/csr_idp_core
+    redis:
+      devservices:
+        enabled: false
+      hosts: redis://localhost:6379
+
+"%prd":
+  quarkus:
+    datasource:
+      db-kind: postgresql
+      username: ${DB_USERNAME:idp_admin}
+      password: ${DB_PASSWORD}
+      jdbc:
+        url: ${DB_URL:jdbc:postgresql://idp-postgres:5432/csr_idp_core}
+    redis:
+      hosts: ${REDIS_URL:redis://idp-redis:6379}
+
+"%test":
+  quarkus:
+    datasource:
+      db-kind: h2
+      username: sa
+      password: ""
+      jdbc:
+        url: jdbc:h2:mem:test;DB_CLOSE_DELAY=-1
+    redis:
+      devservices:
+        enabled: false
+      hosts: redis://localhost:11111

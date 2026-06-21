@@ -1,0 +1,128 @@
+version: '3.8'
+
+networks:
+  idp-internal-mesh:
+    name: idp-internal-mesh
+    driver: bridge
+
+volumes:
+  postgres_data:
+  redis_data:
+
+services:
+  idp-postgres:
+    image: postgres:17-alpine
+    container_name: idp-postgres
+    networks:
+      - idp-internal-mesh
+    environment:
+      POSTGRES_DB: csr_idp_core
+      POSTGRES_USER: idp_admin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U idp_admin -d csr_idp_core"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  idp-redis:
+    image: redis:7.2-alpine
+    container_name: idp-redis
+    networks:
+      - idp-internal-mesh
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD}
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  idp-gateway:
+    image: csr-idp/gateway-service:latest
+    container_name: idp-gateway
+    networks:
+      - idp-internal-mesh
+    ports:
+      - "443:8443"
+    environment:
+      - QUARKUS_PROFILE=prod
+      - AUTH_CORE_SERVICE_URL=grpc://idp-auth-core:8082
+      - SECURITY_SERVICE_URL=grpc://idp-security:8083
+    depends_on:
+      idp-postgres:
+        condition: service_healthy
+      idp-redis:
+        condition: service_healthy
+
+  idp-identity:
+    image: csr-idp/identity-service:latest
+    container_name: idp-identity
+    networks:
+      - idp-internal-mesh
+    environment:
+      - DATABASE_URL=jdbc:postgresql://idp-postgres:5432/csr_idp_core
+      - REDIS_HOST=idp-redis
+      - REDIS_PORT=6379
+    depends_on:
+      idp-postgres:
+        condition: service_healthy
+      idp-redis:
+        condition: service_healthy
+
+  idp-auth-core:
+    image: csr-idp/auth-core-service:latest
+    container_name: idp-auth-core
+    networks:
+      - idp-internal-mesh
+    environment:
+      - DATABASE_URL=jdbc:postgresql://idp-postgres:5432/csr_idp_core
+      - REDIS_HOST=idp-redis
+      - REDIS_PORT=6379
+      - TOKEN_SERVICE_URL=grpc://idp-token:8084
+    depends_on:
+      idp-postgres:
+        condition: service_healthy
+      idp-redis:
+        condition: service_healthy
+
+  idp-token:
+    image: csr-idp/token-service:latest
+    container_name: idp-token
+    networks:
+      - idp-internal-mesh
+    environment:
+      - VAULT_ADDR=http://idp-vault:8200
+      - PQC_ENABLED=true
+      - PQC_HYBRID_ALGORITHM=ML-DSA-65
+
+  idp-security:
+    image: csr-idp/security-service:latest
+    container_name: idp-security
+    networks:
+      - idp-internal-mesh
+    environment:
+      - REDIS_HOST=idp-redis
+      - DATABASE_URL=jdbc:postgresql://idp-postgres:5432/csr_idp_core
+    depends_on:
+      idp-redis:
+        condition: service_healthy
+
+  idp-audit:
+    image: csr-idp/audit-service:latest
+    container_name: idp-audit
+    networks:
+      - idp-internal-mesh
+    environment:
+      - DATABASE_URL=jdbc:postgresql://idp-postgres:5432/csr_idp_core
+    depends_on:
+      idp-postgres:
+        condition: service_healthy

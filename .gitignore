@@ -1,0 +1,23 @@
+# Gradle
+.gradle/
+build/
+
+# IDEs
+.idea/
+*.iml
+.vscode/
+
+# Compiled class files
+*.class
+
+# Log filesidp
+*.log
+
+# Quarkus
+.quarkus/
+
+# OS specific
+.DS_Store
+Thumbs.db
+# Secrets
+.env

@@ -1,0 +1,32 @@
+quarkus:
+  http:
+    port: 8080
+    ssl-port: 8443
+
+"%dev":
+  quarkus:
+    redis:
+      devservices:
+        enabled: false
+      hosts: redis://localhost:6379
+    grpc:
+      clients:
+        auth-core:
+          host: localhost
+          port: 8082
+        security:
+          host: localhost
+          port: 8083
+
+"%prd":
+  quarkus:
+    redis:
+      hosts: ${REDIS_URL:redis://idp-redis:6379}
+    grpc:
+      clients:
+        auth-core:
+          host: ${AUTH_CORE_SERVICE_HOST:idp-auth-core}
+          port: ${AUTH_CORE_SERVICE_PORT:8082}
+        security:
+          host: ${SECURITY_SERVICE_HOST:idp-security}
+          port: ${SECURITY_SERVICE_PORT:8083}

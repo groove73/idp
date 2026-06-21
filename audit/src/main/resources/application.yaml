@@ -1,0 +1,21 @@
+quarkus:
+  http:
+    port: 8085
+
+"%dev":
+  quarkus:
+    datasource:
+      db-kind: postgresql
+      username: idp_admin
+      password: SecretSecurePassword123!
+      jdbc:
+        url: jdbc:postgresql://localhost:5432/csr_idp_core
+
+"%prd":
+  quarkus:
+    datasource:
+      db-kind: postgresql
+      username: ${DB_USERNAME:idp_admin}
+      password: ${DB_PASSWORD}
+      jdbc:
+        url: ${DB_URL:jdbc:postgresql://idp-postgres:5432/csr_idp_core}

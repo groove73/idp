@@ -1,0 +1,23 @@
+quarkus:
+  http:
+    port: 8084
+  pqc:
+    enabled: true
+    hybrid:
+      algorithm: ML-DSA-65
+
+"%dev":
+  quarkus:
+    redis:
+      devservices:
+        enabled: false
+      hosts: redis://localhost:6379
+  vault:
+    addr: http://localhost:8200
+
+"%prd":
+  quarkus:
+    redis:
+      hosts: ${REDIS_URL:redis://idp-redis:6379}
+  vault:
+    addr: ${VAULT_ADDR:http://idp-vault:8200}
