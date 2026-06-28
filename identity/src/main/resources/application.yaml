@@ -21,7 +21,7 @@ quarkus:
     redis:
       devservices:
         enabled: false
-      hosts: redis://localhost:6379
+      hosts: redis://:${REDIS_PASSWORD:RedisSecretAuthKey99!}@localhost:6379
 
 "%prd":
   quarkus:

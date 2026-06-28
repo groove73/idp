@@ -24,6 +24,8 @@ import java.util.Base64;
 import java.util.Date;
 import java.util.List;
 
+import io.smallrye.common.annotation.Blocking;
+
 @Path("/token")
 public class TokenResource {
 
@@ -37,6 +39,7 @@ public class TokenResource {
     @Consumes(MediaType.APPLICATION_FORM_URLENCODED)
     @Produces(MediaType.APPLICATION_JSON)
     @Transactional
+    @Blocking
     public Response token(
             @HeaderParam("Authorization") String authorizationHeader,
             @FormParam("grant_type") String grantType,
@@ -47,7 +50,8 @@ public class TokenResource {
             @FormParam("client_secret") String formClientSecret,
             @FormParam("client_assertion_type") String clientAssertionType,
             @FormParam("client_assertion") String clientAssertion,
-            @FormParam("scope") String scope) {
+            @FormParam("scope") String scope,
+            @FormParam("refresh_token") String refreshToken) {
 
         String clientId = formClientId;
         String clientSecret = formClientSecret;
@@ -123,6 +127,21 @@ public class TokenResource {
             return errorResponse("invalid_client", "Unsupported client authentication method");
         }
 
+        // 3.5 Verify client is allowed to use this grant type
+        if (tokenSettings.containsKey("grantTypes")) {
+            io.vertx.core.json.JsonArray arr = tokenSettings.getJsonArray("grantTypes");
+            boolean isGrantAllowed = false;
+            for (int i = 0; i < arr.size(); i++) {
+                if (grantType.equals(arr.getString(i))) {
+                    isGrantAllowed = true;
+                    break;
+                }
+            }
+            if (!isGrantAllowed) {
+                return errorResponse("unauthorized_client", "Client is not authorized to use grant_type: " + grantType);
+            }
+        }
+
         // 4. Process Grant Type
         if ("authorization_code".equals(grantType)) {
             // Retrieve and consume code
@@ -146,16 +165,40 @@ public class TokenResource {
                 return errorResponse("invalid_grant", "PKCE code verifier verification failed");
             }
 
+            // Extract audiences from settings
+            List<String> audiences = new java.util.ArrayList<>();
+            if (tokenSettings.containsKey("audiences")) {
+                io.vertx.core.json.JsonArray audArr = tokenSettings.getJsonArray("audiences");
+                for (int i = 0; i < audArr.size(); i++) {
+                    audiences.add(audArr.getString(i));
+                }
+            }
+
             // Issue tokens via Token service
             List<String> scopes = scope != null ? Arrays.asList(scope.split(" ")) : List.of("openid", "profile");
-            TokenIssuanceResponse issuanceResponse = tokenServiceClient.issueTokens(userId, clientId, scopes);
+            TokenIssuanceResponse issuanceResponse = tokenServiceClient.issueTokens(userId, clientId, scopes, audiences);
 
-            return Response.ok(new JsonObject()
+            boolean supportsRefreshToken = false;
+            if (tokenSettings.containsKey("grantTypes")) {
+                io.vertx.core.json.JsonArray arr = tokenSettings.getJsonArray("grantTypes");
+                for (int i = 0; i < arr.size(); i++) {
+                    if ("refresh_token".equals(arr.getString(i))) {
+                        supportsRefreshToken = true;
+                        break;
+                    }
+                }
+            }
+
+            JsonObject responseJson = new JsonObject()
                     .put("access_token", issuanceResponse.getAccessToken())
-                    .put("refresh_token", issuanceResponse.getRefreshToken())
                     .put("expires_in", issuanceResponse.getExpiresIn())
-                    .put("token_type", "Bearer")
-                    .encode()).build();
+                    .put("token_type", "Bearer");
+
+            if (supportsRefreshToken) {
+                responseJson.put("refresh_token", issuanceResponse.getRefreshToken());
+            }
+
+            return Response.ok(responseJson.encode()).build();
 
         } else if ("client_credentials".equals(grantType)) {
             // client_credentials grant requires authentication, NONE (public) clients shouldn't use this,
@@ -164,17 +207,63 @@ public class TokenResource {
                 return errorResponse("unauthorized_client", "Public clients cannot use client_credentials grant");
             }
 
+            // Extract audiences from settings
+            List<String> audiences = new java.util.ArrayList<>();
+            if (tokenSettings.containsKey("audiences")) {
+                io.vertx.core.json.JsonArray audArr = tokenSettings.getJsonArray("audiences");
+                for (int i = 0; i < audArr.size(); i++) {
+                    audiences.add(audArr.getString(i));
+                }
+            }
+
             List<String> scopes = scope != null ? Arrays.asList(scope.split(" ")) : List.of("client");
-            TokenIssuanceResponse issuanceResponse = tokenServiceClient.issueTokens("system", clientId, scopes);
+            TokenIssuanceResponse issuanceResponse = tokenServiceClient.issueTokens("system", clientId, scopes, audiences);
 
             return Response.ok(new JsonObject()
                     .put("access_token", issuanceResponse.getAccessToken())
                     .put("expires_in", issuanceResponse.getExpiresIn())
                     .put("token_type", "Bearer")
                     .encode()).build();
+        } else if ("refresh_token".equals(grantType)) {
+            if (refreshToken == null || refreshToken.isEmpty()) {
+                return errorResponse("invalid_request", "Missing refresh_token");
+            }
+            try {
+                SignedJWT signedJWT = SignedJWT.parse(refreshToken);
+                JWTClaimsSet claims = signedJWT.getJWTClaimsSet();
+                
+                String tokenUserId = claims.getSubject();
+                String tokenClientId = claims.getStringClaim("client_id");
+                String tokenScopesStr = claims.getStringClaim("scope");
+                List<String> tokenAud = claims.getAudience();
+                
+                if (tokenUserId == null) {
+                    return errorResponse("invalid_grant", "Invalid refresh token subject");
+                }
+                
+                if (clientId != null && !clientId.equals(tokenClientId)) {
+                    return errorResponse("invalid_grant", "client_id mismatch");
+                }
+                
+                if (tokenClientId == null) {
+                    tokenClientId = clientId;
+                }
+
+                List<String> scopesList = tokenScopesStr != null ? Arrays.asList(tokenScopesStr.split(" ")) : List.of("openid", "profile");
+                TokenIssuanceResponse issuanceResponse = tokenServiceClient.issueTokens(tokenUserId, tokenClientId, scopesList, tokenAud);
+
+                return Response.ok(new JsonObject()
+                        .put("access_token", issuanceResponse.getAccessToken())
+                        .put("refresh_token", issuanceResponse.getRefreshToken())
+                        .put("expires_in", issuanceResponse.getExpiresIn())
+                        .put("token_type", "Bearer")
+                        .encode()).build();
+            } catch (Exception e) {
+                return errorResponse("invalid_grant", "Failed to parse refresh token: " + e.getMessage());
+            }
         }
 
-        return errorResponse("unsupported_grant_type", "Supported grant types are authorization_code and client_credentials");
+        return errorResponse("unsupported_grant_type", "Supported grant types are authorization_code, client_credentials, and refresh_token");
     }
 
     private boolean verifyClientAssertion(String assertion, OAuthClient client) {
@@ -246,5 +335,16 @@ public class TokenResource {
         } catch (Exception e) {
             return false;
         }
+    }
+
+    @POST
+    @Path("/revoke")
+    @Consumes(MediaType.APPLICATION_FORM_URLENCODED)
+    @Produces(MediaType.APPLICATION_JSON)
+    public Response revoke(
+            @FormParam("token") String token,
+            @FormParam("token_type_hint") String tokenTypeHint) {
+        // RFC 7009 compliant token revocation simulation
+        return Response.ok(new JsonObject().put("status", "success").encode()).build();
     }
 }

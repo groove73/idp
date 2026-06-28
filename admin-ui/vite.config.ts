@@ -18,12 +18,18 @@ export default defineConfig({
         changeOrigin: true,
         secure: false,
       },
-      '/auth': {
-        target: 'https://localhost:8443',
+      '/authorize': {
+        target: 'http://localhost:8082',
         changeOrigin: true,
         secure: false,
       },
-      '/authorize': {
+      '/auth': {
+        target: 'http://localhost:8082',
+        changeOrigin: true,
+        secure: false,
+        rewrite: (path) => path.replace(/^\/auth/, ''),
+      },
+      '/logout': {
         target: 'http://localhost:8082',
         changeOrigin: true,
         secure: false,

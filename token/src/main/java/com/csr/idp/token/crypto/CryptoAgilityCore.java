@@ -143,19 +143,24 @@ public class CryptoAgilityCore {
         return pqcEnabled;
     }
 
-    public String issueAccessToken(String userId, String clientId, List<String> scopes, long lifespanSeconds) throws Exception {
+    public String issueAccessToken(String userId, String clientId, List<String> scopes, List<String> audiences, long lifespanSeconds) throws Exception {
         Date now = new Date();
         Date exp = new Date(now.getTime() + lifespanSeconds * 1000);
 
-        JWTClaimsSet claimsSet = new JWTClaimsSet.Builder()
+        JWTClaimsSet.Builder claimsBuilder = new JWTClaimsSet.Builder()
                 .subject(userId)
                 .claim("client_id", clientId)
                 .claim("scope", String.join(" ", scopes))
                 .issuer("csr-idp")
                 .issueTime(now)
                 .expirationTime(exp)
-                .jwtID(UUID.randomUUID().toString())
-                .build();
+                .jwtID(UUID.randomUUID().toString());
+
+        if (audiences != null && !audiences.isEmpty()) {
+            claimsBuilder.audience(audiences);
+        }
+
+        JWTClaimsSet claimsSet = claimsBuilder.build();
 
         KeyRecord rsa = getActiveRsaKey();
         if (rsa == null) throw new IllegalStateException("No active RSA key found");
@@ -180,11 +185,11 @@ public class CryptoAgilityCore {
         return signedJWT.serialize();
     }
 
-    public String issueRefreshToken(String userId, String clientId, List<String> scopes, long lifespanSeconds) throws Exception {
+    public String issueRefreshToken(String userId, String clientId, List<String> scopes, List<String> audiences, long lifespanSeconds) throws Exception {
         Date now = new Date();
         Date exp = new Date(now.getTime() + lifespanSeconds * 1000);
 
-        JWTClaimsSet claimsSet = new JWTClaimsSet.Builder()
+        JWTClaimsSet.Builder claimsBuilder = new JWTClaimsSet.Builder()
                 .subject(userId)
                 .claim("client_id", clientId)
                 .claim("scope", String.join(" ", scopes))
@@ -192,8 +197,13 @@ public class CryptoAgilityCore {
                 .issuer("csr-idp")
                 .issueTime(now)
                 .expirationTime(exp)
-                .jwtID(UUID.randomUUID().toString())
-                .build();
+                .jwtID(UUID.randomUUID().toString());
+
+        if (audiences != null && !audiences.isEmpty()) {
+            claimsBuilder.audience(audiences);
+        }
+
+        JWTClaimsSet claimsSet = claimsBuilder.build();
 
         KeyRecord rsa = getActiveRsaKey();
         if (rsa == null) throw new IllegalStateException("No active RSA key found");

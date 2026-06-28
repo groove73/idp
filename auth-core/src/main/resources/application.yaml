@@ -1,6 +1,8 @@
 quarkus:
   http:
     port: 8082
+    limits:
+      max-form-attribute-size: 1048576
   grpc:
     server:
       port: 9002
@@ -23,7 +25,7 @@ quarkus:
     redis:
       devservices:
         enabled: false
-      hosts: redis://localhost:6379
+      hosts: redis://:${REDIS_PASSWORD:RedisSecretAuthKey99!}@localhost:6379
 
 "%prd":
   quarkus:

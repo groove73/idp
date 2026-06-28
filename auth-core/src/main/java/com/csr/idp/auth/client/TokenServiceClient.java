@@ -13,10 +13,14 @@ public class TokenServiceClient {
     @GrpcClient("token")
     TokenInternalServiceGrpc.TokenInternalServiceBlockingStub tokenService;
 
-    public TokenIssuanceResponse issueTokens(String userId, String clientId, List<String> scopes) {
+    public TokenIssuanceResponse issueTokens(String userId, String clientId, List<String> scopes, List<String> audiences) {
         TokenIssuanceRequest.Builder requestBuilder = TokenIssuanceRequest.newBuilder()
                 .setClientId(clientId)
                 .addAllScopes(scopes);
+        
+        if (audiences != null && !audiences.isEmpty()) {
+            requestBuilder.addAllAudiences(audiences);
+        }
         
         if (userId != null) {
             requestBuilder.setUserId(userId);

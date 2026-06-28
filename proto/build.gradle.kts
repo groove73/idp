@@ -1,15 +1,15 @@
 import com.google.protobuf.gradle.*
 
 plugins {
-    java
+    `java-library`
     id("com.google.protobuf") version "0.9.4"
 }
 
 dependencies {
-    implementation("io.grpc:grpc-protobuf:1.62.2")
-    implementation("io.grpc:grpc-stub:1.62.2")
+    api("io.grpc:grpc-protobuf:1.62.2")
+    api("io.grpc:grpc-stub:1.62.2")
     if (JavaVersion.current().isCompatibleWith(JavaVersion.VERSION_1_8)) {
-        implementation("javax.annotation:javax.annotation-api:1.3.2")
+        api("javax.annotation:javax.annotation-api:1.3.2")
     }
 }
 

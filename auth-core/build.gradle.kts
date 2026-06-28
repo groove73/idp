@@ -19,4 +19,5 @@ dependencies {
     implementation("io.quarkus:quarkus-config-yaml")
     testImplementation("io.quarkus:quarkus-junit5")
     implementation("com.nimbusds:nimbus-jose-jwt:9.37.3")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.80")
 }

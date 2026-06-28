@@ -7,10 +7,10 @@ export default function Layout() {
     { to: '/', icon: LayoutDashboard, label: 'Dashboard' },
     { to: '/users', icon: Users, label: 'Users' },
     { to: '/clients', icon: Shield, label: 'Clients' },
-    { to: '/simulation', icon: Play, label: 'Simulator' },
     { to: '/jwks', icon: Key, label: 'JWKS Keys' },
-    { to: '/audit', icon: FileText, label: 'Audit Logs' },
-    { to: '/settings', icon: Settings, label: 'Settings' },
+    { to: '/audit', icon: FileText, label: 'Audit Logs', disabled: true },
+    { to: '/settings', icon: Settings, label: 'Settings', disabled: true },
+    { to: '/simulation', icon: Play, label: 'Simulator' },
   ];
 
   return (
@@ -21,23 +21,37 @@ export default function Layout() {
           <span className="text-xl font-bold tracking-tight text-primary-600">CSR IdP Admin</span>
         </div>
         <nav className="p-4 space-y-1">
-          {navItems.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.to === '/'}
-              className={({ isActive }) =>
-                `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
-                  isActive
-                    ? 'bg-primary-50 text-primary-700'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                }`
-              }
-            >
-              <item.icon className="h-5 w-5" />
-              {item.label}
-            </NavLink>
-          ))}
+          {navItems.map((item) => {
+            if (item.disabled) {
+              return (
+                <div
+                  key={item.to}
+                  className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-slate-400 cursor-not-allowed select-none"
+                >
+                  <item.icon className="h-5 w-5" />
+                  <span>{item.label}</span>
+                  <span className="ml-auto text-[10px] bg-slate-100 text-slate-400 px-1.5 py-0.5 rounded font-normal">미구현</span>
+                </div>
+              );
+            }
+            return (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                end={item.to === '/'}
+                className={({ isActive }) =>
+                  `flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                    isActive
+                      ? 'bg-primary-50 text-primary-700'
+                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                  }`
+                }
+              >
+                <item.icon className="h-5 w-5" />
+                {item.label}
+              </NavLink>
+            );
+          })}
         </nav>
       </aside>
 

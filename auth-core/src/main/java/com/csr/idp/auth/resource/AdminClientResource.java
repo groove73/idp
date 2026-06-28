@@ -47,6 +47,7 @@ public class AdminClientResource {
         public String tokenSettings;
         public String createdAt;
         public String tokenAuthMethod;
+        public String email;
 
         public ClientResponse(OAuthClient client) {
             this.clientId = client.clientId;
@@ -56,6 +57,25 @@ public class AdminClientResource {
             this.createdAt = client.createdAt != null ? client.createdAt.toString() : null;
             // Infer auth method. Simplification for UI compatibility.
             this.tokenAuthMethod = client.clientSecretHash != null && !client.clientSecretHash.isEmpty() ? "CLIENT_SECRET_BASIC" : "NONE";
+
+            // Resolve email if linked to user UUID
+            try {
+                java.util.UUID userUuid = java.util.UUID.fromString(client.clientId);
+                com.csr.idp.auth.model.User user = com.csr.idp.auth.model.User.findById(userUuid);
+                if (user != null) {
+                    this.email = user.email;
+                }
+            } catch (Exception e) {
+                // Ignore
+            }
+
+            if (this.email == null && client.clientName != null) {
+                if (client.clientName.endsWith("-m2m")) {
+                    this.email = client.clientName.substring(0, client.clientName.length() - 4);
+                } else if (client.clientName.contains("@")) {
+                    this.email = client.clientName;
+                }
+            }
             
             // Parse tokenSettings
             this.tokenSettings = client.tokenSettings;

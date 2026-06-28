@@ -11,6 +11,7 @@ export interface Client {
   audiences?: string[];
   jwks?: string;
   tokenSettings: string;
+  email?: string;
 }
 
 export interface CreateClientRequest {

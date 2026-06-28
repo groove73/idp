@@ -15,6 +15,9 @@ public class TokenInternalServiceImpl extends TokenInternalServiceGrpc.TokenInte
     @Inject
     CryptoAgilityCore cryptoAgilityCore;
 
+    @Inject
+    io.vertx.core.Vertx vertx;
+
     private final ValueCommands<String, String> valueCommands;
 
     @Inject
@@ -24,64 +27,88 @@ public class TokenInternalServiceImpl extends TokenInternalServiceGrpc.TokenInte
 
     @Override
     public void issueInternalTokens(TokenIssuanceRequest request, StreamObserver<TokenIssuanceResponse> responseObserver) {
-        try {
-            String userId = request.getUserId();
-            String clientId = request.getClientId();
+        // Explicitly offload blocking operations (Redis, Crypto) to Vert.x worker thread pool
+        vertx.executeBlocking(promise -> {
+            try {
+                String userId = request.getUserId();
+                String clientId = request.getClientId();
 
-            // 1. Check if the user session is invalidated in Redis
-            String revocationReason = valueCommands.get("revoked:user:" + userId);
-            if (revocationReason != null) {
-                responseObserver.onError(Status.PERMISSION_DENIED
-                        .withDescription("Token issuance blocked. User session has been invalidated: " + revocationReason)
-                        .asRuntimeException());
-                return;
+                // 1. Check if the user session is invalidated in Redis (blocking Redis call)
+                String revocationReason = valueCommands.get("revoked:user:" + userId);
+                if (revocationReason != null) {
+                    promise.fail(Status.PERMISSION_DENIED
+                            .withDescription("Token issuance blocked. User session has been invalidated: " + revocationReason)
+                            .asRuntimeException());
+                    return;
+                }
+
+                // 2. Generate new tokens (Access Token 15 mins = 900s, Refresh Token 30 days = 2592000s)
+                long accessTokenLifespan = 900; 
+                long refreshTokenLifespan = 2592000;
+                java.util.List<String> audiences = request.getAudiencesList();
+
+                String accessToken = cryptoAgilityCore.issueAccessToken(userId, clientId, request.getScopesList(), audiences, accessTokenLifespan);
+                String refreshToken = cryptoAgilityCore.issueRefreshToken(userId, clientId, request.getScopesList(), audiences, refreshTokenLifespan);
+
+                TokenIssuanceResponse response = TokenIssuanceResponse.newBuilder()
+                        .setAccessToken(accessToken)
+                        .setRefreshToken(refreshToken)
+                        .setExpiresIn(accessTokenLifespan)
+                        .build();
+
+                promise.complete(response);
+            } catch (Exception e) {
+                promise.fail(e);
             }
-
-            // 2. Generate new tokens (Access Token 15 mins = 900s, Refresh Token 30 days = 2592000s)
-            long accessTokenLifespan = 900; 
-            long refreshTokenLifespan = 2592000;
-
-            String accessToken = cryptoAgilityCore.issueAccessToken(userId, clientId, request.getScopesList(), accessTokenLifespan);
-            String refreshToken = cryptoAgilityCore.issueRefreshToken(userId, clientId, request.getScopesList(), refreshTokenLifespan);
-
-            TokenIssuanceResponse response = TokenIssuanceResponse.newBuilder()
-                    .setAccessToken(accessToken)
-                    .setRefreshToken(refreshToken)
-                    .setExpiresIn(accessTokenLifespan)
-                    .build();
-
-            responseObserver.onNext(response);
-            responseObserver.onCompleted();
-        } catch (Exception e) {
-            responseObserver.onError(Status.INTERNAL
-                    .withDescription("Failed to issue tokens: " + e.getMessage())
-                    .withCause(e)
-                    .asRuntimeException());
-        }
+        }, false, res -> {
+            if (res.succeeded()) {
+                responseObserver.onNext((TokenIssuanceResponse) res.result());
+                responseObserver.onCompleted();
+            } else {
+                Throwable cause = res.cause();
+                if (cause instanceof io.grpc.StatusRuntimeException) {
+                    responseObserver.onError(cause);
+                } else {
+                    responseObserver.onError(Status.INTERNAL
+                            .withDescription("Failed to issue tokens: " + cause.getMessage())
+                            .withCause(cause)
+                            .asRuntimeException());
+                }
+            }
+        });
     }
 
     @Override
     public void invalidateUserSessions(SessionInvalidateRequest request, StreamObserver<SessionInvalidateResponse> responseObserver) {
-        try {
-            String userId = request.getUserId();
-            String reasonCode = request.getReasonCode();
+        // Explicitly offload blocking operations (Redis) to Vert.x worker thread pool
+        vertx.executeBlocking(promise -> {
+            try {
+                String userId = request.getUserId();
+                String reasonCode = request.getReasonCode();
 
-            // Store invalidation marker in Redis (TTL of 30 days matches the refresh token max age)
-            String key = "revoked:user:" + userId;
-            valueCommands.setex(key, 2592000, reasonCode);
+                // Store invalidation marker in Redis (blocking Redis call)
+                String key = "revoked:user:" + userId;
+                valueCommands.setex(key, 2592000, reasonCode);
 
-            SessionInvalidateResponse response = SessionInvalidateResponse.newBuilder()
-                    .setSuccess(true)
-                    .setRevokedTokenCount(1) // Assuming single main session revoked, count can be adjusted
-                    .build();
+                SessionInvalidateResponse response = SessionInvalidateResponse.newBuilder()
+                        .setSuccess(true)
+                        .setRevokedTokenCount(1)
+                        .build();
 
-            responseObserver.onNext(response);
-            responseObserver.onCompleted();
-        } catch (Exception e) {
-            responseObserver.onError(Status.INTERNAL
-                    .withDescription("Failed to invalidate session: " + e.getMessage())
-                    .withCause(e)
-                    .asRuntimeException());
-        }
+                promise.complete(response);
+            } catch (Exception e) {
+                promise.fail(e);
+            }
+        }, false, res -> {
+            if (res.succeeded()) {
+                responseObserver.onNext((SessionInvalidateResponse) res.result());
+                responseObserver.onCompleted();
+            } else {
+                responseObserver.onError(Status.INTERNAL
+                        .withDescription("Failed to invalidate session: " + res.cause().getMessage())
+                        .withCause(res.cause())
+                        .asRuntimeException());
+            }
+        });
     }
 }

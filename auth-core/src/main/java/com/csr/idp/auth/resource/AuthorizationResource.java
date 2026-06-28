@@ -4,6 +4,7 @@ import com.csr.idp.auth.model.OAuthClient;
 import com.csr.idp.auth.model.User;
 import com.csr.idp.auth.service.AuthCodeStore;
 import com.csr.idp.auth.service.SsoSessionManager;
+import com.csr.idp.auth.util.Argon2idHasher;
 import jakarta.inject.Inject;
 import jakarta.transaction.Transactional;
 import jakarta.ws.rs.*;
@@ -78,9 +79,9 @@ public class AuthorizationResource {
             return Response.status(Response.Status.BAD_REQUEST).entity("Invalid request").build();
         }
 
-        // Find user and verify password
+        // Find user and verify password using Argon2id hash comparison
         User user = User.findByEmail(email);
-        if (user == null || !user.passwordHash.equals(password)) {
+        if (user == null || !Argon2idHasher.verify(password, user.passwordHash)) {
             // Re-render page with error
             String html = renderLoginPage(clientId, redirectUri, scope, state, codeChallenge, "Invalid email or password");
             return Response.status(Response.Status.UNAUTHORIZED).entity(html).build();
