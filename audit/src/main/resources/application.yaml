@@ -1,9 +1,14 @@
 quarkus:
   http:
     port: 8085
+  grpc:
+    server:
+      port: 9005
 
 "%dev":
   quarkus:
+    devservices:
+      enabled: false
     datasource:
       db-kind: postgresql
       username: idp_admin

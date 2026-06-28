@@ -1,17 +1,20 @@
 quarkus:
   http:
     port: 8082
+  grpc:
+    server:
+      port: 9002
 
 "%dev":
   quarkus:
+    devservices:
+      enabled: false
     grpc:
       clients:
         token:
           host: localhost
-          port: 8084
+          port: 9003
     datasource:
-      devservices:
-        enabled: false
       db-kind: postgresql
       username: idp_admin
       password: SecretSecurePassword123!
@@ -28,7 +31,7 @@ quarkus:
       clients:
         token:
           host: ${TOKEN_SERVICE_HOST:idp-token}
-          port: ${TOKEN_SERVICE_PORT:8084}
+          port: ${TOKEN_SERVICE_PORT:9003}
     datasource:
       db-kind: postgresql
       username: ${DB_USERNAME:idp_admin}

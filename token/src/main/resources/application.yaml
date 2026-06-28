@@ -1,6 +1,9 @@
 quarkus:
   http:
     port: 8084
+  grpc:
+    server:
+      port: 9003
   pqc:
     enabled: true
     hybrid:
@@ -8,9 +11,9 @@ quarkus:
 
 "%dev":
   quarkus:
+    devservices:
+      enabled: false
     redis:
-      devservices:
-        enabled: false
       hosts: redis://localhost:6379
   vault:
     addr: http://localhost:8200

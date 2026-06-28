@@ -15,7 +15,10 @@ import java.nio.charset.StandardCharsets;
 import java.security.*;
 import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
+import java.time.OffsetDateTime;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 
 @ApplicationScoped
 public class CryptoAgilityCore {
@@ -26,60 +29,120 @@ public class CryptoAgilityCore {
         }
     }
 
+    public static class KeyRecord {
+        public String kid;
+        public String algorithm;
+        public KeyPair keyPair;
+        public boolean active;
+        public OffsetDateTime createdAt;
+        public String tenantId;
+    }
+
     @ConfigProperty(name = "pqc.enabled", defaultValue = "true")
     boolean pqcEnabled;
 
     @ConfigProperty(name = "pqc.hybrid.algorithm", defaultValue = "ML-DSA-65")
     String pqcAlgorithm;
 
-    private KeyPair rsaKeyPair;
-    private KeyPair mldsaKeyPair;
-    private String rsaKeyId;
-    private String mldsaKeyId;
+    private final Map<String, KeyRecord> keyStore = new ConcurrentHashMap<>();
 
     @PostConstruct
     public void init() {
         try {
-            // Generate RSA KeyPair (RS256)
-            KeyPairGenerator rsaKpg = KeyPairGenerator.getInstance("RSA");
-            rsaKpg.initialize(2048);
-            this.rsaKeyPair = rsaKpg.generateKeyPair();
-            this.rsaKeyId = UUID.randomUUID().toString();
-
+            // Initial keys
+            generateKey("RS256", null, null);
             if (pqcEnabled) {
-                // Generate ML-DSA-65 KeyPair
-                KeyPairGenerator mldsaKpg = KeyPairGenerator.getInstance(pqcAlgorithm, "BC");
-                this.mldsaKeyPair = mldsaKpg.generateKeyPair();
-                this.mldsaKeyId = rsaKeyId + "-mldsa";
+                generateKey(pqcAlgorithm, null, null);
             }
         } catch (Exception e) {
             throw new RuntimeException("Failed to initialize cryptographic keys", e);
         }
     }
 
+    public KeyRecord generateKey(String algorithm, String customKid, String tenantId) throws Exception {
+        String actualKid = customKid != null ? customKid : UUID.randomUUID().toString();
+        KeyPairGenerator kpg;
+        if ("RS256".equals(algorithm)) {
+            kpg = KeyPairGenerator.getInstance("RSA");
+            kpg.initialize(2048);
+        } else {
+            kpg = KeyPairGenerator.getInstance(algorithm, "BC");
+        }
+
+        KeyPair kp = kpg.generateKeyPair();
+
+        // Deactivate older keys of the same algorithm (simplified active key management)
+        keyStore.values().stream()
+                .filter(k -> k.algorithm.equals(algorithm) && k.active)
+                .forEach(k -> k.active = false);
+
+        KeyRecord record = new KeyRecord();
+        record.kid = actualKid;
+        record.algorithm = algorithm;
+        record.keyPair = kp;
+        record.active = true;
+        record.createdAt = OffsetDateTime.now();
+        record.tenantId = tenantId;
+        
+        keyStore.put(record.kid, record);
+        return record;
+    }
+
+    public List<KeyRecord> getAllKeys() {
+        return new ArrayList<>(keyStore.values());
+    }
+
+    public KeyRecord getKey(String kid) {
+        return keyStore.get(kid);
+    }
+
+    public void deactivateKey(String kid) {
+        KeyRecord record = keyStore.get(kid);
+        if (record != null) {
+            record.active = false;
+        }
+    }
+
+    public void deleteKey(String kid) {
+        keyStore.remove(kid);
+    }
+
+    private KeyRecord getActiveRsaKey() {
+        return keyStore.values().stream()
+                .filter(k -> "RS256".equals(k.algorithm) && k.active)
+                .findFirst().orElse(null);
+    }
+
+    private KeyRecord getActiveMldsaKey() {
+        return keyStore.values().stream()
+                .filter(k -> pqcAlgorithm.equals(k.algorithm) && k.active)
+                .findFirst().orElse(null);
+    }
+
     public String getRsaKeyId() {
-        return rsaKeyId;
+        KeyRecord rsa = getActiveRsaKey();
+        return rsa != null ? rsa.kid : null;
     }
 
     public String getMldsaKeyId() {
-        return mldsaKeyId;
+        KeyRecord mldsa = getActiveMldsaKey();
+        return mldsa != null ? mldsa.kid : null;
     }
 
     public RSAPublicKey getRsaPublicKey() {
-        return (RSAPublicKey) rsaKeyPair.getPublic();
+        KeyRecord rsa = getActiveRsaKey();
+        return rsa != null ? (RSAPublicKey) rsa.keyPair.getPublic() : null;
     }
 
     public byte[] getMldsaPublicKeyBytes() {
-        return mldsaKeyPair != null ? mldsaKeyPair.getPublic().getEncoded() : null;
+        KeyRecord mldsa = getActiveMldsaKey();
+        return mldsa != null ? mldsa.keyPair.getPublic().getEncoded() : null;
     }
 
     public boolean isPqcEnabled() {
         return pqcEnabled;
     }
 
-    /**
-     * Issue Access Token with RS256 and optional ML-DSA-65 hybrid signature.
-     */
     public String issueAccessToken(String userId, String clientId, List<String> scopes, long lifespanSeconds) throws Exception {
         Date now = new Date();
         Date exp = new Date(now.getTime() + lifespanSeconds * 1000);
@@ -94,31 +157,30 @@ public class CryptoAgilityCore {
                 .jwtID(UUID.randomUUID().toString())
                 .build();
 
-        JWSHeader.Builder headerBuilder = new JWSHeader.Builder(JWSAlgorithm.RS256)
-                .keyID(rsaKeyId);
+        KeyRecord rsa = getActiveRsaKey();
+        if (rsa == null) throw new IllegalStateException("No active RSA key found");
 
-        if (pqcEnabled && mldsaKeyPair != null) {
-            // ML-DSA signature on the claims payload
+        JWSHeader.Builder headerBuilder = new JWSHeader.Builder(JWSAlgorithm.RS256)
+                .keyID(rsa.kid);
+
+        KeyRecord mldsa = getActiveMldsaKey();
+        if (pqcEnabled && mldsa != null) {
             byte[] payloadBytes = claimsSet.toString().getBytes(StandardCharsets.UTF_8);
-            byte[] pqcSigBytes = signMldsa(payloadBytes);
+            byte[] pqcSigBytes = signMldsa(payloadBytes, mldsa.keyPair.getPrivate());
             String pqcSigB64 = Base64.getUrlEncoder().withoutPadding().encodeToString(pqcSigBytes);
 
             headerBuilder.customParam("pqc_sig", pqcSigB64);
-            headerBuilder.customParam("pqc_kid", mldsaKeyId);
+            headerBuilder.customParam("pqc_kid", mldsa.kid);
         }
 
         SignedJWT signedJWT = new SignedJWT(headerBuilder.build(), claimsSet);
-        JWSSigner signer = new RSASSASigner((RSAPrivateKey) rsaKeyPair.getPrivate());
+        JWSSigner signer = new RSASSASigner((RSAPrivateKey) rsa.keyPair.getPrivate());
         signedJWT.sign(signer);
 
         return signedJWT.serialize();
     }
 
-    /**
-     * Issue Refresh Token (signed with RSA, optionally containing hybrid metadata)
-     */
     public String issueRefreshToken(String userId, String clientId, List<String> scopes, long lifespanSeconds) throws Exception {
-        // Refresh token is standard signed JWT with longer lifespan
         Date now = new Date();
         Date exp = new Date(now.getTime() + lifespanSeconds * 1000);
 
@@ -133,28 +195,32 @@ public class CryptoAgilityCore {
                 .jwtID(UUID.randomUUID().toString())
                 .build();
 
+        KeyRecord rsa = getActiveRsaKey();
+        if (rsa == null) throw new IllegalStateException("No active RSA key found");
+
         JWSHeader header = new JWSHeader.Builder(JWSAlgorithm.RS256)
-                .keyID(rsaKeyId)
+                .keyID(rsa.kid)
                 .build();
 
         SignedJWT signedJWT = new SignedJWT(header, claimsSet);
-        JWSSigner signer = new RSASSASigner((RSAPrivateKey) rsaKeyPair.getPrivate());
+        JWSSigner signer = new RSASSASigner((RSAPrivateKey) rsa.keyPair.getPrivate());
         signedJWT.sign(signer);
 
         return signedJWT.serialize();
     }
 
-    private byte[] signMldsa(byte[] data) throws Exception {
+    private byte[] signMldsa(byte[] data, PrivateKey privateKey) throws Exception {
         Signature sig = Signature.getInstance(pqcAlgorithm, "BC");
-        sig.initSign(mldsaKeyPair.getPrivate());
+        sig.initSign(privateKey);
         sig.update(data);
         return sig.sign();
     }
 
-    public boolean verifyMldsa(byte[] data, byte[] signatureBytes) throws Exception {
-        if (mldsaKeyPair == null) return false;
-        Signature sig = Signature.getInstance(pqcAlgorithm, "BC");
-        sig.initVerify(mldsaKeyPair.getPublic());
+    public boolean verifyMldsa(byte[] data, byte[] signatureBytes, String kid) throws Exception {
+        KeyRecord mldsa = keyStore.get(kid);
+        if (mldsa == null) return false;
+        Signature sig = Signature.getInstance(mldsa.algorithm, "BC");
+        sig.initVerify(mldsa.keyPair.getPublic());
         sig.update(data);
         return sig.verify(signatureBytes);
     }

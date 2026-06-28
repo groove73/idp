@@ -42,7 +42,8 @@ public class TokenServiceTest {
             byte[] payloadBytes = signedJWT.getJWTClaimsSet().toString()
                     .getBytes(java.nio.charset.StandardCharsets.UTF_8);
 
-            boolean isPqcValid = cryptoAgilityCore.verifyMldsa(payloadBytes, pqcSigBytes);
+            String pqcKid = (String) header.get("pqc_kid");
+            boolean isPqcValid = cryptoAgilityCore.verifyMldsa(payloadBytes, pqcSigBytes, pqcKid);
             assertTrue(isPqcValid, "Hybrid ML-DSA signature should be valid");
         }
     }

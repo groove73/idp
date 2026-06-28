@@ -18,4 +18,5 @@ dependencies {
     implementation("io.quarkus:quarkus-redis-client")
     implementation("io.quarkus:quarkus-config-yaml")
     testImplementation("io.quarkus:quarkus-junit5")
+    implementation("com.nimbusds:nimbus-jose-jwt:9.37.3")
 }

@@ -1,12 +1,17 @@
 quarkus:
   http:
     port: 8081
+  grpc:
+    server:
+      port: 9001
   hibernate-orm:
     database:
       generation: update
 
 "%dev":
   quarkus:
+    devservices:
+      enabled: false
     datasource:
       db-kind: postgresql
       username: idp_admin

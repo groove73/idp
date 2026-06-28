@@ -24,6 +24,7 @@ public class OAuthClient extends PanacheEntityBase {
     @Column(name = "allowed_scopes", columnDefinition = "text[]")
     public String[] allowedScopes;
 
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
     @Column(name = "token_settings", columnDefinition = "jsonb")
     public String tokenSettings;
 

@@ -21,3 +21,5 @@ build/
 Thumbs.db
 # Secrets
 .env
+
+DESIGN.md
