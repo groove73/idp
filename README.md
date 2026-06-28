@@ -133,3 +133,35 @@ curl -H "Authorization: Bearer <ACCESS_TOKEN>" http://localhost:8082/userinfo
     "status": "ACTIVE"
   }
   ```
+
+---
+
+## 💻 OAuth 2.0 Flow Simulator (웹 시뮬레이터)
+
+로컬 빌드 환경(`npm run dev`)에서 복잡한 OAuth 2.1 인가 코드 흐름(PKCE 연산, 디렉션 세션, 토큰 교환 및 라이프사이클)을 웹 기반 UI에서 시각적으로 쉽게 모니터링하고 제어할 수 있는 시뮬레이터를 제공합니다.
+
+- **접근 주소**: `http://localhost:5173/simulation`
+- **주요 기능**:
+  - 세 가지 클라이언트 인증 모드(`NONE`, `CLIENT_SECRET_BASIC`, `PRIVATE_KEY_JWT`) 실시간 전환 및 인라인데이터 자동 생성
+  - 인증 서버로의 인라인 사용자 로그인(SSO 세션 수립) 및 인가 코드 획득 흐름 가시화
+  - 토큰 요청 Payload 명세 확인 및 실제 HTTP POST 발급 결과 대조
+  - **JWT Decoder 내장**: 엑세스/리프레시 토큰과 클라이언트 어설션 헤더/페이로드를 파싱하여 plaintext로 실시간 출력
+  - **Token Lifecycle Actions**: 발급된 토큰 갱신(Refresh), 강제 폐기(Revoke) 및 중앙 SSO 로그아웃 기능 지원
+
+---
+
+## 📝 개발 이력 및 트러블슈팅 문서
+
+프로젝트의 고도화 작업 과정과 주요 트러블슈팅 경험을 담은 기술 블로그 포스트 포맷 문서가 `docs/` 디렉토리에 정리되어 있습니다.
+
+1. **[docs/blog_post_part1.md](file:///Volumes/data/code/idp/docs/blog_post_part1.md)**:
+   - JDK 24 JPMS 모듈 캡슐화 해제 설정 (`build.gradle.kts` 고도화)
+   - BouncyCastle 기반 Argon2id 비밀번호 검증 복구
+   - Reactive Event Loop 스레드 차단 문제 예방 (JAX-RS `@Blocking` 및 Vert.x `executeBlocking` 비동기 워커 스레드 오프로딩)
+   - javax.annotation.Generated 컴파일 전파 설정 (`java-library` 및 `api` 상속)
+2. **[docs/blog_post_part2.md](file:///Volumes/data/code/idp/docs/blog_post_part2.md)**:
+   - Vite Proxy 매핑 우선순위 및 404 Not Found 트러블슈팅
+   - 413 Request Entity Too Large 대응 (`max-form-attribute-size` 1MB 확장)
+   - JWT 내 `aud` (Audience) 클레임 주입 규격 추가 및 `refresh_token` 조건부 발급 제어
+   - 시뮬레이터 UI/UX 편의성 향상 (이메일 & 그랜트 타입 노출, 모던 툴바 적용)
+

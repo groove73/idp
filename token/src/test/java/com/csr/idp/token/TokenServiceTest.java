@@ -23,7 +23,7 @@ public class TokenServiceTest {
         String clientId = "client-abc";
         List<String> scopes = List.of("openid", "profile");
 
-        String token = cryptoAgilityCore.issueAccessToken(userId, clientId, scopes, 900);
+        String token = cryptoAgilityCore.issueAccessToken(userId, clientId, scopes, List.of("default"), 900);
         assertNotNull(token);
 
         SignedJWT signedJWT = SignedJWT.parse(token);
@@ -54,7 +54,7 @@ public class TokenServiceTest {
         String clientId = "client-abc";
         List<String> scopes = List.of("openid", "offline_access");
 
-        String refreshToken = cryptoAgilityCore.issueRefreshToken(userId, clientId, scopes, 2592000);
+        String refreshToken = cryptoAgilityCore.issueRefreshToken(userId, clientId, scopes, List.of("default"), 2592000);
         assertNotNull(refreshToken);
 
         SignedJWT signedJWT = SignedJWT.parse(refreshToken);

@@ -17,12 +17,14 @@ Auth Core 서비스는 CSR 차세대 IdP 플랫폼의 핵심 인증 및 인가 �
    - 최초 로그인 시 중앙 SSO 세션(`__Host-IdP-Session` HTTP-Only Secure 쿠키)을 발행하고 Redis 세션 클러스터링 동기화
 5. **Internal gRPC 통신**
    - 토큰의 실제 암호학적 서명 및 발행 처리를 위해 `Token Service`의 gRPC 인터페이스(`TokenInternalService`) 연동
+6. **동기 블로킹 호출 최적화**
+   - JAX-RS 엔드포인트에 `@Blocking` 어노테이션을 적용하여 gRPC stub 호출 시 이벤트 루프 스레드 블로킹 예외 차단
 
 ---
 
 ## 🛠 기술 스택
 
-- **Runtime**: Java 25
+- **Runtime**: Java 24
 - **Framework**: Quarkus 3.25.0
 - **Database**: PostgreSQL 17 (JPA / Hibernate ORM with Panache)
 - **Cache / Store**: Redis 7.2 (Quarkus Redis Client)
@@ -41,13 +43,10 @@ Auth Core 서비스는 CSR 차세대 IdP 플랫폼의 핵심 인증 및 인가 �
   - `state` (권장)
   - `code_challenge` (OAuth 2.1 필수)
   - `code_challenge_method` (`S256` 필수)
-- **동작**:
-  - 활성화된 중앙 SSO 쿠키(`__Host-IdP-Session`)가 존재할 경우, 곧바로 인가 코드 발급 후 클라이언트로 리다이렉트합니다.
-  - 세션이 없을 경우, 다크 모드가 내장된 고급 글래스모피즘 로그인 화면(HTML)을 사용자에게 렌더링합니다.
 
 ### 2. Token Endpoint (`POST /token`)
 발급된 인가 코드 또는 Client Credentials를 통해 실제 토큰 세트를 교환받는 백엔드 전용 엔드포인트입니다.
-- **Content-Type**: `application/form-urlencoded`
+- **Content-Type**: `application/x-www-form-urlencoded`
 - **파라미터 (Form)**:
   - `grant_type` (필수, `authorization_code` 또는 `client_credentials`)
   - `client_id` (필수)
@@ -66,24 +65,17 @@ Bearer JWT 형태로 헤더에 첨부된 Access Token의 서명 주체(`sub`)를
 
 ---
 
-## ⚙️ 설정 정보 (`application.properties`)
+## ⚙️ 설정 정보 (`application.yaml`)
 
-```properties
-quarkus.http.port=8082
-quarkus.grpc.server.port=9001
-
-# PostgreSQL 연동
-quarkus.datasource.db-kind=postgresql
-quarkus.datasource.username=idp_admin
-quarkus.datasource.password=SecretSecurePassword123!
-quarkus.datasource.jdbc.url=jdbc:postgresql://idp-postgres:5432/csr_idp_core
-
-# Redis 연동
-quarkus.redis.hosts=redis://idp-redis:6379
-
-# gRPC 외부 클라이언트 (Token Service)
-quarkus.grpc.clients.token.host=idp-token
-quarkus.grpc.clients.token.port=9003
+```yaml
+quarkus:
+  http:
+    port: 8082
+    limits:
+      max-form-attribute-size: 1048576 # 긴 JWT/어설션 폼 데이터 업로드를 허용하기 위해 1MB로 확장
+  grpc:
+    server:
+      port: 9002
 ```
 
 ---
@@ -112,29 +104,3 @@ docker compose up -d
 ```bash
 ./gradlew :auth-core:build -x test
 ```
-
----
-
-## 🧪 테스트 방법
-
-### 1. API 통합 시나리오 테스트 (curl 기반)
-`auth-core` 서비스가 기동 중인 상태(Docker Compose 또는 로컬 실행)에서 OAuth 2.1 Authorization Code Flow (PKCE 포함) 전체 사이클을 자동으로 검증할 수 있는 통합 테스트 스크립트를 실행합니다.
-
-스크립트는 테스트 데이터 삽입, PKCE Challenge 생성, 인가 코드 발급 및 토큰 교환, 테스트 데이터 정리를 차례대로 처리합니다.
-
-```bash
-# 스크립트 실행 (기본 포트 http://localhost:8082 타겟)
-./auth-core/test-auth-core.sh
-
-# 특정 엔드포인트 URL로 대상을 지정하여 실행 시
-./auth-core/test-auth-core.sh http://localhost:8082
-```
-
-### 2. JUnit 단위 및 통합 테스트 실행
-Java 기반 Quarkus 단위/통합 테스트를 수행하려면 아래 명령어를 사용합니다.
-
-```bash
-# auth-core 테스트 케이스 실행
-./gradlew :auth-core:test
-```
-
